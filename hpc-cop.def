@@ -1,0 +1,103 @@
+Bootstrap: docker
+From: rockylinux:9
+
+%labels
+    Maintainer      HPC COP Project
+    Version         0.1.0
+    Description     HPC Compute Observability Platform
+    Source          https://github.com/shuffman/hpc-cop
+
+%help
+    HPC COP — High Performance Computing Compute Observability Platform
+
+    Run the web interface:
+        apptainer run hpc-cop.sif
+
+    Run a scanner:
+        apptainer exec hpc-cop.sif hpc-scan-compute.pl --cluster mycluster
+
+    Run the CLI:
+        apptainer exec hpc-cop.sif hpc-cop compute top --days 30
+
+    The application directory must be bind-mounted at runtime. Example:
+        apptainer exec --bind /opt/hpc-cop:/opt/hpc-cop hpc-cop.sif hpc-cop-web
+
+    External HPC binaries (bjobs, sacct, lmstat, etc.) are expected on the
+    host and should be accessible via the default bind mounts or --bind flags.
+
+%environment
+    export PERL5LIB=/opt/hpc-cop/lib:/usr/local/lib/perl5:/usr/local/lib/perl5/site_perl
+    export PATH=/opt/hpc-cop/bin:/usr/local/bin:$PATH
+    export LC_ALL=C
+    export LANG=C
+
+%post
+    set -e
+
+    # ----------------------------------------------------------------
+    # System packages
+    # See REQUIREMENTS.md §System Packages for rationale
+    # ----------------------------------------------------------------
+    dnf -y update
+    dnf -y install epel-release
+    dnf -y install \
+        perl \
+        perl-devel \
+        perl-App-cpanminus \
+        gcc \
+        make \
+        openssl-devel \
+        sqlite \
+        sqlite-devel \
+        mariadb-devel \
+        openldap-devel \
+        wget \
+        tar \
+        gzip
+
+    dnf clean all
+
+    # ----------------------------------------------------------------
+    # Non-core Perl modules
+    # See REQUIREMENTS.md §Non-Core for version rationale
+    # ----------------------------------------------------------------
+    cpanm --notest --quiet \
+        Mojolicious \
+        DBI \
+        DBD::SQLite \
+        DBD::mysql \
+        Net::LDAP \
+        IO::Socket::SSL \
+        MIME::Lite \
+        Config::IniFiles \
+        Parallel::ForkManager
+
+    # ----------------------------------------------------------------
+    # Development / testing modules
+    # ----------------------------------------------------------------
+    cpanm --notest --quiet \
+        Test::More \
+        Test::MockObject \
+        Test::Exception
+
+    # ----------------------------------------------------------------
+    # Verify key modules loaded correctly
+    # ----------------------------------------------------------------
+    perl -e 'use Mojolicious; use DBI; use DBD::SQLite; use Net::LDAP; print "OK\n"'
+
+%test
+    # Basic sanity: confirm Perl and key modules are present
+    perl -e 'use strict; use warnings; print "Perl OK\n"'
+    perl -e 'use Mojolicious; print "Mojolicious $Mojolicious::VERSION OK\n"'
+    perl -e 'use DBI; print "DBI $DBI::VERSION OK\n"'
+    perl -e 'use DBD::SQLite; print "DBD::SQLite $DBD::SQLite::VERSION OK\n"'
+    perl -e 'use Net::LDAP; print "Net::LDAP OK\n"'
+    perl -e 'use MIME::Lite; print "MIME::Lite OK\n"'
+    perl -e 'use Config::IniFiles; print "Config::IniFiles OK\n"'
+    perl -e 'use Parallel::ForkManager; print "Parallel::ForkManager OK\n"'
+    perl -e 'use IO::Socket::SSL; print "IO::Socket::SSL OK\n"'
+
+%runscript
+    # Default: start the web server via morbo (development) or hypnotoad (production)
+    # The app must be bind-mounted at /opt/hpc-cop
+    exec /opt/hpc-cop/script/hpc-cop-web "$@"
